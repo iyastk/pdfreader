@@ -3,23 +3,24 @@ import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { SearchProvider } from '@/context/SearchContext';
 import { PWAProvider } from '@/context/PWAContext';
+import { LevelProvider } from '@/context/LevelContext';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import ServiceWorkerRegistrar from '@/components/ServiceWorkerRegistrar';
 
 export const metadata: Metadata = {
-  title: 'SSLC Reader — Study Smarter',
+  title: 'Kerala Study Reader — SSLC, +1 & +2',
   description:
-    'A modern educational PDF reader for SSLC students. Browse, search, and read study materials organized by subject.',
-  keywords: ['SSLC', 'PDF reader', 'study materials', 'educational', 'Karnataka'],
+    'A modern educational PDF reader for Kerala SSLC, HS First (+1), and HS Second (+2) students. Browse, search, and read study materials organized by class and subject.',
+  keywords: ['Kerala', 'SSLC', 'Plus One', 'Plus Two', 'DHSE', 'PDF reader', 'study materials'],
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'SSLC Reader',
+    title: 'Study Reader',
   },
   openGraph: {
-    title: 'SSLC Reader — Study Smarter',
-    description: 'Browse and read SSLC study materials organized by subject.',
+    title: 'Kerala Study Reader — SSLC, +1 & +2',
+    description: 'Browse and read Kerala SSLC, Plus One (+1), and Plus Two (+2) study materials.',
     type: 'website',
   },
 };
@@ -62,13 +63,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to main content
         </a>
         <AuthProvider>
-          <PWAProvider>
-            <SearchProvider>
-              <ServiceWorkerRegistrar />
-              {children}
-              <MobileBottomNav />
-            </SearchProvider>
-          </PWAProvider>
+          <LevelProvider>
+            <PWAProvider>
+              <SearchProvider>
+                <ServiceWorkerRegistrar />
+                {children}
+                <MobileBottomNav />
+              </SearchProvider>
+            </PWAProvider>
+          </LevelProvider>
         </AuthProvider>
       </body>
     </html>

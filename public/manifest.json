@@ -1,7 +1,7 @@
 {
-  "name": "SSLC Reader — Study Smarter",
-  "short_name": "SSLC Reader",
-  "description": "Browse and read SSLC study materials, model question papers, and answer keys organized by subject.",
+  "name": "Kerala Study Reader — SSLC, +1 & +2",
+  "short_name": "Study Reader",
+  "description": "Browse and read Kerala SSLC, HS First (+1), and HS Second (+2) study materials, notes, question papers, and answer keys.",
   "start_url": "/",
   "display": "standalone",
   "display_override": ["standalone", "window-controls-overlay"],
@@ -29,14 +29,14 @@
     {
       "name": "Browse Subjects",
       "short_name": "Subjects",
-      "description": "Browse all SSLC subjects",
+      "description": "Browse SSLC, +1, and +2 subjects",
       "url": "/#subjects",
       "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "SSLC Resource Hub",
+      "name": "Resource Hub",
       "short_name": "Hub & Notes",
-      "description": "Access all syllabus notes and 2026 exam papers",
+      "description": "Access notes, question papers, and answer keys",
       "url": "/portal",
       "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
     }

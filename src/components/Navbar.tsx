@@ -6,13 +6,16 @@ import { usePathname } from 'next/navigation';
 import { BookOpen, Search, Download, GraduationCap } from 'lucide-react';
 import { useSearch } from '@/context/SearchContext';
 import { usePWA } from '@/context/PWAContext';
+import { useLevel } from '@/context/LevelContext';
+import LevelSwitcher from './LevelSwitcher';
 
 export default function Navbar() {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
   const { openSearch } = useSearch();
   const { isInstalled, promptInstall } = usePWA();
-  const isHome = pathname === '/';
+  const { level, setLevel } = useLevel();
+  const isHome = pathname === '/' || pathname === '/hs-first' || pathname === '/hs-second';
 
   useEffect(() => {
     const handleScroll = () => {
@@ -48,10 +51,15 @@ export default function Navbar() {
             <BookOpen className="h-4.5 w-4.5 text-white" strokeWidth={2.5} size={18} aria-hidden="true" />
           </div>
           <div className="leading-none">
-            <span className="text-base font-black tracking-tight text-slate-900">SSLC</span>
+            <span className="text-base font-black tracking-tight text-slate-900">Study</span>
             <span className="text-base font-black tracking-tight bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent"> Reader</span>
           </div>
         </Link>
+
+        {/* Compact Class Switcher (Visible on desktop & mobile header when scrolled or on subpages) */}
+        <div className="hidden sm:flex items-center ml-3">
+          <LevelSwitcher value={level} onChange={(next) => setLevel(next)} compact />
+        </div>
 
         {/* Search trigger button (Desktop: Only shown on subpages or when scrolled to prevent duplicate on Home) */}
         {(!isHome || scrolled) && (
@@ -75,6 +83,11 @@ export default function Navbar() {
 
         {/* Right Actions: Spacious buttons with ample X padding */}
         <div className="flex items-center gap-2.5 sm:gap-3">
+          {/* Mobile Compact Level Switcher */}
+          <div className="sm:hidden">
+            <LevelSwitcher value={level} onChange={(next) => setLevel(next)} compact />
+          </div>
+
           {/* Mobile search icon button */}
           <button
             type="button"
@@ -98,14 +111,14 @@ export default function Navbar() {
             </button>
           )}
 
-          {/* Desktop-only SSLC Hub Link with generous X padding */}
+          {/* Desktop-only Resource Hub Link with generous X padding */}
           <Link
-            href="/portal"
+            href={level === 'sslc' ? '/portal' : `/portal?level=${level}`}
             className="hidden md:flex items-center gap-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 px-5 py-2 border border-indigo-200/80 transition-colors text-xs font-bold text-indigo-700 active:scale-95 shadow-2xs"
-            aria-label="SSLC Resource Hub and Portal"
+            aria-label="Resource Hub and Portal"
           >
             <GraduationCap className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-            <span>SSLC Hub</span>
+            <span>Hub</span>
             <span className="rounded-md bg-indigo-600 text-white text-[9px] font-bold px-1.5 py-0.5 ml-0.5">New</span>
           </Link>
         </div>

@@ -2,8 +2,10 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getDocumentById, getCategoryById } from '@/lib/firestore';
-import { ArrowLeft, ExternalLink, Download } from 'lucide-react';
+import { getDirectDownloadUrl, getLevelMeta, inferDocumentMetadata } from '@/lib/studyMeta';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import PDFViewer from './PDFViewer';
+import ReadActionsClient from '@/components/ReadActionsClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const doc = await getDocumentById(id);
   return {
-    title: doc ? `${doc.title} — SSLC Reader` : 'Read — SSLC Reader',
+    title: doc ? `${doc.title} — Kerala Study Reader` : 'Read — Kerala Study Reader',
     description: doc ? `Reading: ${doc.title}` : 'PDF Reader',
   };
 }
@@ -26,6 +28,9 @@ export default async function ReadPage({ params }: Props) {
   if (!document) notFound();
 
   const category = await getCategoryById(document.categoryId);
+  const meta = inferDocumentMetadata(document, category || undefined);
+  const levelMeta = getLevelMeta(meta.level);
+  const downloadUrl = getDirectDownloadUrl(document);
 
   return (
     <div
@@ -54,7 +59,7 @@ export default async function ReadPage({ params }: Props) {
         <div className="min-w-0 flex-1 px-1">
           {category && (
             <p className="hidden text-[10px] font-medium text-slate-400 sm:block truncate">
-              {category.name}
+              {levelMeta.shortLabel} • {category.name}
             </p>
           )}
           <h1 className="truncate text-sm font-semibold text-white leading-tight">
@@ -62,21 +67,18 @@ export default async function ReadPage({ params }: Props) {
           </h1>
         </div>
 
-        {/* Actions */}
+        {/* Actions: Bookmark + Download + Open */}
         <div className="flex items-center gap-1.5">
-          {document.type === 'firebase_upload' && (
-            <a
-              href={document.fileUrl}
-              download
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-9 w-9 sm:w-auto sm:px-3 items-center justify-center sm:gap-1.5 rounded-xl border border-slate-700/60 bg-slate-800/60 text-xs font-medium text-slate-300 transition-all hover:bg-slate-700 hover:text-white active:scale-95 focus-visible:ring-2 focus-visible:ring-indigo-500"
-              aria-label="Download PDF file"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Download</span>
-            </a>
-          )}
+          <ReadActionsClient
+            id={document.id}
+            title={document.title}
+            categoryId={document.categoryId}
+            categoryName={category?.name}
+            level={meta.level}
+            stream={meta.stream}
+            resourceType={meta.resourceType}
+            downloadUrl={downloadUrl}
+          />
           <a
             href={document.fileUrl}
             target="_blank"

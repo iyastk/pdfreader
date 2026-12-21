@@ -2,20 +2,20 @@
 
 import Link from 'next/link';
 import { FileText, CheckCircle2, ChevronRight, BookOpen } from 'lucide-react';
-import { Document } from '@/types';
+import { Category, Document } from '@/types';
+import { getResourceTypeMeta, inferDocumentMetadata } from '@/lib/studyMeta';
 
 interface DocumentCardProps {
   document: Document;
+  category?: Category;
 }
 
-export default function DocumentCard({ document: doc }: DocumentCardProps) {
-  const isDrive = doc.type === 'drive_link';
-  const titleLower = doc.title.toLowerCase();
-  const isAnswerKey = titleLower.includes('answer key') || titleLower.includes('answer');
-  const isEM = doc.title.toUpperCase().includes('[EM]') || doc.title.toUpperCase().includes('(EM)') || doc.title.toUpperCase().includes('ENGLISH MEDIUM');
-  const isMM = doc.title.toUpperCase().includes('[MM]') || doc.title.toUpperCase().includes('(MM)') || doc.title.toUpperCase().includes('MALAYALAM MEDIUM');
-  const isModel = titleLower.includes('model') || titleLower.includes('samagra');
-  const isDIET = titleLower.includes('diet') || titleLower.includes('module');
+export default function DocumentCard({ document: doc, category }: DocumentCardProps) {
+  const meta = inferDocumentMetadata(doc, category);
+  const typeMeta = getResourceTypeMeta(meta.resourceType);
+  const isAnswerKey = meta.resourceType === 'answer-key';
+  const isNotesOrModel = meta.resourceType === 'notes' || meta.resourceType === 'model-exam';
+  const isDIET = meta.resourceType === 'diet-module';
 
   return (
     <Link
@@ -28,7 +28,7 @@ export default function DocumentCard({ document: doc }: DocumentCardProps) {
         className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border transition-transform group-hover:scale-105 ${
           isAnswerKey
             ? 'bg-emerald-50 border-emerald-200/70 text-emerald-600'
-            : isModel
+            : isNotesOrModel
             ? 'bg-violet-50 border-violet-200/70 text-violet-600'
             : isDIET
             ? 'bg-sky-50 border-sky-200/70 text-sky-600'
@@ -37,7 +37,7 @@ export default function DocumentCard({ document: doc }: DocumentCardProps) {
       >
         {isAnswerKey ? (
           <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-        ) : isModel ? (
+        ) : isNotesOrModel ? (
           <BookOpen className="h-5 w-5 text-violet-600" />
         ) : (
           <FileText className="h-5 w-5 text-indigo-600" />
@@ -50,31 +50,26 @@ export default function DocumentCard({ document: doc }: DocumentCardProps) {
           {doc.title}
         </h3>
 
-        {/* Badges */}
         <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-          {isAnswerKey ? (
-            <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-              Answer Key
-            </span>
-          ) : (
-            <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
-              Question Paper
-            </span>
-          )}
+          <span
+            className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${typeMeta.badgeClass}`}
+          >
+            {typeMeta.shortLabel}
+          </span>
 
-          {isEM && (
+          {meta.medium === 'EM' && (
             <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
               EM
             </span>
           )}
-          {isMM && (
+          {meta.medium === 'MM' && (
             <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
               MM
             </span>
           )}
-          {isDIET && (
-            <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
-              DIET
+          {meta.year && (
+            <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+              {meta.year}
             </span>
           )}
 

@@ -2,23 +2,27 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, BookOpen, Search, Download, CheckCircle2, GraduationCap } from 'lucide-react';
+import { Home, BookOpen, Search, Download, GraduationCap } from 'lucide-react';
 import { useSearch } from '@/context/SearchContext';
 import { usePWA } from '@/context/PWAContext';
+import { useLevel } from '@/context/LevelContext';
 
 export default function MobileBottomNav() {
   const pathname = usePathname();
   const { openSearch } = useSearch();
   const { isInstalled, promptInstall } = usePWA();
+  const { level } = useLevel();
 
   // Hide on admin routes and while reading a document to maximize reading viewport
   if (pathname.startsWith('/admin') || pathname.startsWith('/read')) {
     return null;
   }
 
-  const isHomeActive = pathname === '/';
+  const isHomeActive = pathname === '/' || pathname === '/hs-first' || pathname === '/hs-second';
   const isCategoryActive = pathname.startsWith('/category');
   const isHubActive = pathname.startsWith('/portal');
+  const homeHref = level === 'sslc' ? '/' : `/?level=${level}`;
+  const hubHref = level === 'sslc' ? '/portal' : `/portal?level=${level}`;
 
   // Common button/link style to guarantee 100% width & center alignment even without any CSS file
   const itemStyle: React.CSSProperties = {
@@ -92,7 +96,7 @@ export default function MobileBottomNav() {
         }}
       >
         {/* 1. Home */}
-        <Link href="/" style={itemStyle} aria-label="Home">
+        <Link href={homeHref} style={itemStyle} aria-label="Home">
           {isHomeActive && !isCategoryActive && !isHubActive && <span style={activeBar} />}
           <div
             style={{
@@ -129,8 +133,8 @@ export default function MobileBottomNav() {
           <span style={labelStyle(isCategoryActive)}>Subjects</span>
         </Link>
 
-        {/* 3. SSLC Hub / Portal */}
-        <Link href="/portal" style={itemStyle} aria-label="SSLC Resource Hub">
+        {/* 3. Resource Hub / Portal */}
+        <Link href={hubHref} style={itemStyle} aria-label="Resource Hub">
           {isHubActive && <span style={activeBar} />}
           <div
             style={{

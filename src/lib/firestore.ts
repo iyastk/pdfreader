@@ -13,34 +13,117 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { Category, Document } from '@/types';
+import { Category, Document, Level, ResourceType, Stream, Medium } from '@/types';
+import { DHSE_CATEGORIES, getCuratedDocuments } from '@/data/dhseCatalog';
+import { normalizeCategoryName } from '@/lib/studyMeta';
 
 // ─── Categories ──────────────────────────────────────────────────────────────
 
+function normalizeFirestoreCategory(id: string, raw: Record<string, unknown>): Category {
+  return {
+    id,
+    name: normalizeCategoryName(String(raw.name || '')),
+    level: (raw.level as Level) || 'sslc',
+    stream: raw.stream as Stream | undefined,
+    emoji: raw.emoji as string | undefined,
+    createdAt: raw.createdAt as Category['createdAt'],
+  };
+}
+
+function normalizeFirestoreDocument(id: string, raw: Record<string, unknown>): Document {
+  return {
+    id,
+    title: String(raw.title || ''),
+    categoryId: String(raw.categoryId || ''),
+    type: (raw.type as Document['type']) || 'drive_link',
+    fileUrl: String(raw.fileUrl || ''),
+    createdAt: raw.createdAt as Document['createdAt'],
+    level: (raw.level as Level) || undefined,
+    stream: raw.stream as Stream | undefined,
+    resourceType: raw.resourceType as ResourceType | undefined,
+    medium: raw.medium as Medium | undefined,
+    year: raw.year as number | string | undefined,
+    term: raw.term as string | undefined,
+    chapter: raw.chapter as string | undefined,
+    driveUrl: raw.driveUrl as string | undefined,
+    fileId: raw.fileId as string | undefined,
+    addedAt: raw.addedAt as string | undefined,
+  };
+}
+
+function getTimestampMillis(val: Document['createdAt']): number {
+  if (!val) return 0;
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  if (typeof val === 'object' && 'toMillis' in val && typeof val.toMillis === 'function') {
+    return val.toMillis();
+  }
+  return 0;
+}
+
 export async function getCategories(): Promise<Category[]> {
+  let firestoreCats: Category[] = [];
   try {
     const q = query(collection(db, 'categories'), orderBy('createdAt', 'asc'));
     const snapshot = await getDocs(q);
-    return snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Category));
+    firestoreCats = snapshot.docs.map((d) => normalizeFirestoreCategory(d.id, d.data()));
   } catch (err) {
     console.error('getCategories error (falling back to unordered):', err);
     const snapshot = await getDocs(collection(db, 'categories'));
-    return snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Category));
+    firestoreCats = snapshot.docs.map((d) => normalizeFirestoreCategory(d.id, d.data()));
   }
+
+  // Merge Firestore categories with seeded DHSE +1 / +2 subjects (Firestore overrides by id)
+  const mergedMap = new Map<string, Category>();
+  DHSE_CATEGORIES.forEach((cat) => mergedMap.set(cat.id, cat));
+  firestoreCats.forEach((cat) => mergedMap.set(cat.id, cat));
+
+  // Keep Firestore order first (SSLC), then DHSE seeds
+  const seen = new Set<string>();
+  const ordered: Category[] = [];
+  firestoreCats.forEach((c) => {
+    seen.add(c.id);
+    ordered.push(mergedMap.get(c.id)!);
+  });
+  DHSE_CATEGORIES.forEach((c) => {
+    if (!seen.has(c.id)) {
+      ordered.push(c);
+    }
+  });
+
+  return ordered;
 }
 
 export async function getCategoryById(id: string): Promise<Category | null> {
-  const docRef = doc(db, 'categories', id);
-  const docSnap = await getDoc(docRef);
-  if (!docSnap.exists()) return null;
-  return { id: docSnap.id, ...docSnap.data() } as Category;
+  // Check seeded DHSE categories first to avoid extra read when id is static seed
+  const seeded = DHSE_CATEGORIES.find((c) => c.id === id);
+  try {
+    const docRef = doc(db, 'categories', id);
+    const docSnap = await getDoc(docRef);
+    if (docSnap.exists()) {
+      return normalizeFirestoreCategory(docSnap.id, docSnap.data());
+    }
+  } catch (err) {
+    if (!seeded) console.error('getCategoryById error:', err);
+  }
+  return seeded || null;
 }
 
-export async function createCategory(name: string): Promise<string> {
-  const docRef = await addDoc(collection(db, 'categories'), {
-    name,
+export async function createCategory(
+  name: string,
+  options?: { level?: Level; stream?: Stream; emoji?: string }
+): Promise<string> {
+  const payload: Record<string, unknown> = {
+    name: normalizeCategoryName(name),
+    level: options?.level || 'sslc',
     createdAt: serverTimestamp(),
-  });
+  };
+  if (options?.stream) payload.stream = options.stream;
+  if (options?.emoji) payload.emoji = options.emoji;
+
+  const docRef = await addDoc(collection(db, 'categories'), payload);
   return docRef.id;
 }
 
@@ -54,24 +137,35 @@ export async function deleteCategory(id: string): Promise<void> {
 // ─── Documents ───────────────────────────────────────────────────────────────
 
 export async function getDocuments(): Promise<Document[]> {
+  let firestoreDocs: Document[] = [];
   try {
     const q = query(collection(db, 'documents'), orderBy('createdAt', 'desc'));
     const snapshot = await getDocs(q);
-    return snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Document));
+    firestoreDocs = snapshot.docs.map((d) => normalizeFirestoreDocument(d.id, d.data()));
   } catch (err) {
     // Fallback: fetch without ordering if index is missing
     console.error('getDocuments error (falling back to unordered):', err);
     const snapshot = await getDocs(collection(db, 'documents'));
-    const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Document));
-    return docs.sort((a, b) => {
-      const ta = a.createdAt?.toMillis?.() ?? 0;
-      const tb = b.createdAt?.toMillis?.() ?? 0;
-      return tb - ta;
-    });
+    firestoreDocs = snapshot.docs.map((d) => normalizeFirestoreDocument(d.id, d.data()));
+    firestoreDocs.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
   }
+
+  const curated = getCuratedDocuments();
+  if (curated.length === 0) return firestoreDocs;
+
+  // Merge Firestore + curated catalog (Firestore takes precedence if same ID)
+  const seen = new Set(firestoreDocs.map((d) => d.id));
+  const combined = [...firestoreDocs];
+  curated.forEach((docItem) => {
+    if (!seen.has(docItem.id)) {
+      combined.push(docItem);
+    }
+  });
+  return combined;
 }
 
 export async function getDocumentsByCategory(categoryId: string): Promise<Document[]> {
+  let firestoreDocs: Document[] = [];
   try {
     // This query requires a composite index: categoryId ASC + createdAt DESC
     const q = query(
@@ -80,7 +174,7 @@ export async function getDocumentsByCategory(categoryId: string): Promise<Docume
       orderBy('createdAt', 'desc')
     );
     const snapshot = await getDocs(q);
-    return snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Document));
+    firestoreDocs = snapshot.docs.map((d) => normalizeFirestoreDocument(d.id, d.data()));
   } catch (err) {
     // Fallback: fetch by categoryId only, sort client-side
     console.error('getDocumentsByCategory error (falling back):', err);
@@ -89,20 +183,33 @@ export async function getDocumentsByCategory(categoryId: string): Promise<Docume
       where('categoryId', '==', categoryId)
     );
     const snapshot = await getDocs(q);
-    const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Document));
-    return docs.sort((a, b) => {
-      const ta = a.createdAt?.toMillis?.() ?? 0;
-      const tb = b.createdAt?.toMillis?.() ?? 0;
-      return tb - ta;
-    });
+    firestoreDocs = snapshot.docs.map((d) => normalizeFirestoreDocument(d.id, d.data()));
+    firestoreDocs.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
   }
+
+  const curatedForCat = getCuratedDocuments().filter((d) => d.categoryId === categoryId);
+  if (curatedForCat.length === 0) return firestoreDocs;
+
+  const seen = new Set(firestoreDocs.map((d) => d.id));
+  const combined = [...firestoreDocs];
+  curatedForCat.forEach((d) => {
+    if (!seen.has(d.id)) combined.push(d);
+  });
+  return combined;
 }
 
 export async function getDocumentById(id: string): Promise<Document | null> {
-  const docRef = doc(db, 'documents', id);
-  const docSnap = await getDoc(docRef);
-  if (!docSnap.exists()) return null;
-  return { id: docSnap.id, ...docSnap.data() } as Document;
+  const curated = getCuratedDocuments().find((d) => d.id === id);
+  try {
+    const docRef = doc(db, 'documents', id);
+    const docSnap = await getDoc(docRef);
+    if (docSnap.exists()) {
+      return normalizeFirestoreDocument(docSnap.id, docSnap.data());
+    }
+  } catch (err) {
+    if (!curated) console.error('getDocumentById error:', err);
+  }
+  return curated || null;
 }
 
 export async function createDocument(data: {
@@ -110,6 +217,13 @@ export async function createDocument(data: {
   categoryId: string;
   type: 'firebase_upload' | 'drive_link';
   fileUrl: string;
+  level?: Level;
+  stream?: Stream;
+  resourceType?: ResourceType;
+  medium?: Medium;
+  year?: number | string;
+  term?: string;
+  chapter?: string;
 }): Promise<string> {
   const docRef = await addDoc(collection(db, 'documents'), {
     ...data,
@@ -124,6 +238,13 @@ export async function createDocumentsBatch(
     categoryId: string;
     type: 'firebase_upload' | 'drive_link';
     fileUrl: string;
+    level?: Level;
+    stream?: Stream;
+    resourceType?: ResourceType;
+    medium?: Medium;
+    year?: number | string;
+    term?: string;
+    chapter?: string;
   }>
 ): Promise<number> {
   if (documents.length === 0) return 0;
@@ -153,7 +274,7 @@ export async function createDocumentsBatch(
 
 export async function updateDocument(
   id: string,
-  data: Partial<Pick<Document, 'title' | 'categoryId' | 'fileUrl'>>
+  data: Partial<Pick<Document, 'title' | 'categoryId' | 'fileUrl' | 'level' | 'stream' | 'resourceType' | 'medium' | 'year' | 'term' | 'chapter'>>
 ): Promise<void> {
   await updateDoc(doc(db, 'documents', id), data);
 }
@@ -166,52 +287,37 @@ export async function deleteDocument(id: string): Promise<void> {
 
 /**
  * Convert any Google Drive share/view/export URL into a clean embed (preview) URL.
- * Handles:
- *  - /file/d/ID/view?usp=sharing
- *  - /file/d/ID/preview  (already correct — returned as-is)
- *  - /open?id=ID
- *  - /uc?id=ID  (download/export links)
- *  - https://drive.google.com/file/d/ID  (bare)
- *  - https://docs.google.com/document/d/ID/edit  (Docs/Sheets/Slides — rare but handled)
  */
 export function convertDriveLink(url: string): string {
   const trimmed = url.trim();
 
-  // 1. Already a preview — normalise by stripping any extra query params after "preview"
   if (trimmed.includes('/preview')) {
     const fileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
     if (fileMatch) {
       return `https://drive.google.com/file/d/${fileMatch[1]}/preview`;
     }
-    return trimmed; // non-standard preview URL — return as-is
+    return trimmed;
   }
 
-  // 2. Canonical /file/d/ID path (view, edit, or bare)
   const fileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
   if (fileMatch) {
     return `https://drive.google.com/file/d/${fileMatch[1]}/preview`;
   }
 
-  // 3. Open link: drive.google.com/open?id=ID
-  //    or export/download: drive.google.com/uc?id=ID or uc?export=download&id=ID
   const idParamMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
   if (idParamMatch) {
     return `https://drive.google.com/file/d/${idParamMatch[1]}/preview`;
   }
 
-  // 4. Google Docs/Sheets/Slides — extract the document ID and wrap with Docs Viewer
-  //    e.g. https://docs.google.com/document/d/ID/edit
   const docsMatch = trimmed.match(/docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/([a-zA-Z0-9_-]+)/);
   if (docsMatch) {
-    // For Docs files, use the built-in preview
     return `https://docs.google.com/file/d/${docsMatch[1]}/preview`;
   }
 
-  // Fallback — return unchanged and let the viewer try
   return trimmed;
 }
 
-/** Get document count per category */
+/** Get document count per category (with category level defaults & normalized names) */
 export async function getCategoriesWithCounts(): Promise<
   Array<Category & { documentCount: number }>
 > {

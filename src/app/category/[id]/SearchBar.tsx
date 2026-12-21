@@ -1,23 +1,24 @@
 'use client';
 
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, X, Filter, CheckCircle2, FileText, Check } from 'lucide-react';
-import { Document } from '@/types';
+import { Search, X } from 'lucide-react';
+import { Category, Document, Medium, ResourceType } from '@/types';
 import DocumentCard from '@/components/DocumentCard';
 import EmptyState from '@/components/EmptyState';
+import { inferDocumentMetadata, RESOURCE_TYPES } from '@/lib/studyMeta';
 
 interface SearchBarProps {
   documents: Document[];
+  category?: Category;
 }
 
-type StudyFilter = 'all' | 'qp' | 'key' | 'em' | 'mm' | 'model';
+type StudyFilter = 'all' | ResourceType | 'em' | 'mm';
 
-export default function SearchBar({ documents }: SearchBarProps) {
+export default function SearchBar({ documents, category }: SearchBarProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StudyFilter>('all');
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Keyboard shortcut: '/' focuses search, 'Escape' clears
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -43,46 +44,40 @@ export default function SearchBar({ documents }: SearchBarProps) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [query]);
 
-  // Counts for filters
-  const counts = useMemo(() => {
-    let qp = 0;
-    let key = 0;
+  const enriched = useMemo(() => {
+    return documents.map((doc) => ({
+      doc,
+      meta: inferDocumentMetadata(doc, category),
+    }));
+  }, [documents, category]);
+
+  // Dynamic counts — only render chips for types/mediums with > 0 documents
+  const { typeCounts, emCount, mmCount } = useMemo(() => {
+    const map = new Map<ResourceType, number>();
     let em = 0;
     let mm = 0;
-    let model = 0;
-
-    documents.forEach((d) => {
-      const titleLower = d.title.toLowerCase();
-      const isKey = titleLower.includes('answer key') || titleLower.includes('answer');
-      if (isKey) key++;
-      else if (titleLower.includes('question') || titleLower.includes('exam')) qp++;
-
-      if (d.title.toUpperCase().includes('[EM]') || d.title.toUpperCase().includes('(EM)') || d.title.toUpperCase().includes('ENGLISH MEDIUM')) em++;
-      if (d.title.toUpperCase().includes('[MM]') || d.title.toUpperCase().includes('(MM)') || d.title.toUpperCase().includes('MALAYALAM MEDIUM')) mm++;
-      if (titleLower.includes('model') || titleLower.includes('samagra') || titleLower.includes('set')) model++;
+    enriched.forEach(({ meta }) => {
+      map.set(meta.resourceType, (map.get(meta.resourceType) || 0) + 1);
+      if (meta.medium === 'EM') em++;
+      if (meta.medium === 'MM') mm++;
     });
-
-    return { all: documents.length, qp, key, em, mm, model };
-  }, [documents]);
+    return { typeCounts: map, emCount: em, mmCount: mm };
+  }, [enriched]);
 
   const filtered = useMemo(() => {
     const cleanQuery = query.trim().toLowerCase();
-    return documents.filter((doc) => {
-      const titleLower = doc.title.toLowerCase();
-
-      // Filter logic
-      if (filter === 'key' && !titleLower.includes('answer')) return false;
-      if (filter === 'qp' && !titleLower.includes('question') && !titleLower.includes('exam')) return false;
-      if (filter === 'em' && !doc.title.toUpperCase().includes('EM') && !doc.title.toUpperCase().includes('ENGLISH MEDIUM')) return false;
-      if (filter === 'mm' && !doc.title.toUpperCase().includes('MM') && !doc.title.toUpperCase().includes('MALAYALAM MEDIUM')) return false;
-      if (filter === 'model' && !titleLower.includes('model') && !titleLower.includes('samagra') && !titleLower.includes('set')) return false;
-
-      // Search query logic
-      if (cleanQuery && !titleLower.includes(cleanQuery)) return false;
-
-      return true;
-    });
-  }, [documents, query, filter]);
+    return enriched
+      .filter(({ doc, meta }) => {
+        if (filter === 'em' && meta.medium !== ('EM' as Medium)) return false;
+        if (filter === 'mm' && meta.medium !== ('MM' as Medium)) return false;
+        if (filter !== 'all' && filter !== 'em' && filter !== 'mm' && meta.resourceType !== filter) {
+          return false;
+        }
+        if (cleanQuery && !doc.title.toLowerCase().includes(cleanQuery)) return false;
+        return true;
+      })
+      .map(({ doc }) => doc);
+  }, [enriched, query, filter]);
 
   return (
     <div>
@@ -101,7 +96,7 @@ export default function SearchBar({ documents }: SearchBarProps) {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search question papers, answer keys, chapters…"
+          placeholder="Search notes, question papers, answer keys, chapters…"
           aria-label="Search documents in this subject"
           className="w-full rounded-2xl border border-slate-200/90 bg-white py-3 pl-10 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 shadow-sm outline-none transition-all duration-200 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 hover:border-slate-300"
         />
@@ -120,8 +115,12 @@ export default function SearchBar({ documents }: SearchBarProps) {
         )}
       </div>
 
-      {/* ── Touch-Friendly Study Filter Tabs: Square with Small Rounded Edges & Ample X Padding ─────── */}
-      <div className="mb-4 flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-2 pt-1 scrollbar-none" role="tablist" aria-label="Filter documents">
+      {/* ── Dynamic Filter Tabs (only non-empty chips) ─────── */}
+      <div
+        className="mb-4 flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-2 pt-1 scrollbar-none"
+        role="tablist"
+        aria-label="Filter documents"
+      >
         <button
           type="button"
           onClick={() => setFilter('all')}
@@ -131,38 +130,25 @@ export default function SearchBar({ documents }: SearchBarProps) {
               : 'bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50'
           }`}
         >
-          All ({counts.all})
+          All ({documents.length})
         </button>
 
-        {counts.qp > 0 && (
+        {RESOURCE_TYPES.filter((rt) => (typeCounts.get(rt.id) || 0) > 0).map((rt) => (
           <button
+            key={rt.id}
             type="button"
-            onClick={() => setFilter('qp')}
+            onClick={() => setFilter(rt.id)}
             className={`flex-shrink-0 whitespace-nowrap rounded-xl px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all shadow-2xs active:scale-95 ${
-              filter === 'qp'
+              filter === rt.id
                 ? 'bg-indigo-600 text-white shadow-xs ring-2 ring-indigo-600/20'
                 : 'bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50'
             }`}
           >
-            Question Papers ({counts.qp})
+            {rt.label} ({typeCounts.get(rt.id)})
           </button>
-        )}
+        ))}
 
-        {counts.key > 0 && (
-          <button
-            type="button"
-            onClick={() => setFilter('key')}
-            className={`flex-shrink-0 whitespace-nowrap rounded-xl px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all shadow-2xs active:scale-95 ${
-              filter === 'key'
-                ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-600/20'
-                : 'bg-white border border-emerald-200/90 text-emerald-700 hover:bg-emerald-50'
-            }`}
-          >
-            Answer Keys ({counts.key})
-          </button>
-        )}
-
-        {counts.em > 0 && (
+        {emCount > 0 && (
           <button
             type="button"
             onClick={() => setFilter('em')}
@@ -172,11 +158,11 @@ export default function SearchBar({ documents }: SearchBarProps) {
                 : 'bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50'
             }`}
           >
-            English Medium ({counts.em})
+            English Medium ({emCount})
           </button>
         )}
 
-        {counts.mm > 0 && (
+        {mmCount > 0 && (
           <button
             type="button"
             onClick={() => setFilter('mm')}
@@ -186,21 +172,7 @@ export default function SearchBar({ documents }: SearchBarProps) {
                 : 'bg-white border border-amber-200/90 text-amber-800 hover:bg-amber-50'
             }`}
           >
-            Malayalam Medium ({counts.mm})
-          </button>
-        )}
-
-        {counts.model > 0 && (
-          <button
-            type="button"
-            onClick={() => setFilter('model')}
-            className={`flex-shrink-0 whitespace-nowrap rounded-xl px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all shadow-2xs active:scale-95 ${
-              filter === 'model'
-                ? 'bg-violet-600 text-white shadow-xs ring-2 ring-violet-600/20'
-                : 'bg-white border border-violet-200/90 text-violet-700 hover:bg-violet-50'
-            }`}
-          >
-            Model Exams ({counts.model})
+            Malayalam Medium ({mmCount})
           </button>
         )}
       </div>
@@ -218,7 +190,7 @@ export default function SearchBar({ documents }: SearchBarProps) {
       ) : (
         <div className="space-y-2.5">
           {filtered.map((doc) => (
-            <DocumentCard key={doc.id} document={doc} />
+            <DocumentCard key={doc.id} document={doc} category={category} />
           ))}
         </div>
       )}

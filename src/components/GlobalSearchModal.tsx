@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useTransition } from 'react';
+import { useState, useEffect, useRef, useTransition, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Search,
@@ -14,43 +14,34 @@ import {
 } from 'lucide-react';
 import { Category, Document } from '@/types';
 import { getCategories, getDocuments } from '@/lib/firestore';
+import {
+  getLevelMeta,
+  getResourceTypeMeta,
+  getStreamMeta,
+  getSubjectEmoji,
+  inferDocumentMetadata,
+} from '@/lib/studyMeta';
+import { useLevel } from '@/context/LevelContext';
 
 interface GlobalSearchModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-function getSubjectEmoji(name: string): string {
-  const upper = name.toUpperCase();
-  if (upper.includes('MATH')) return '📐';
-  if (upper.includes('PHYSIC')) return '⚡';
-  if (upper.includes('CHEM')) return '🧪';
-  if (upper.includes('BIOLOG')) return '🧬';
-  if (upper.includes('SOCIAL') || upper.includes('HIST')) return '🏛️';
-  if (upper.includes('GEOG')) return '🌍';
-  if (upper.includes('ENGL')) return '📖';
-  if (upper.includes('HINDI')) return '✍️';
-  if (upper.includes('MALAYALAM') || upper.includes('PADAVALI')) return '🌴';
-  if (upper.includes('ARABIC')) return '📜';
-  if (upper.includes('URDU')) return '✒️';
-  if (upper.includes('SANSKRIT')) return '🕉️';
-  if (upper.includes('ICT')) return '💻';
-  return '📚';
-}
-
 export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModalProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const { level: currentLevel } = useLevel();
 
   const [query, setQuery] = useState('');
+  const [scope, setScope] = useState<'all' | 'current'>('all');
   const [categories, setCategories] = useState<Category[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [, startTransition] = useTransition();
 
-  // Load data when modal opens
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
@@ -74,7 +65,6 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
         if (active) setLoading(false);
       });
 
-    // Auto-focus input after render
     const timer = setTimeout(() => {
       inputRef.current?.focus();
     }, 60);
@@ -85,31 +75,53 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
     };
   }, [isOpen]);
 
-  // Map category ID to Name
-  const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
+  const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  // Filter items
   const cleanQuery = query.trim().toLowerCase();
 
-  const matchingCategories = cleanQuery
-    ? categories.filter((c) => c.name.toLowerCase().includes(cleanQuery))
-    : [];
+  const scopedCategories = useMemo(() => {
+    if (scope === 'current') {
+      return categories.filter((c) => (c.level || 'sslc') === currentLevel);
+    }
+    return categories;
+  }, [categories, scope, currentLevel]);
 
-  const matchingDocuments = cleanQuery
-    ? documents.filter(
-        (d) =>
-          d.title.toLowerCase().includes(cleanQuery) ||
-          (categoryMap.get(d.categoryId) || '').toLowerCase().includes(cleanQuery)
-      )
-    : [];
+  const matchingCategories = useMemo(() => {
+    if (!cleanQuery) return [];
+    return scopedCategories.filter((c) => c.name.toLowerCase().includes(cleanQuery));
+  }, [scopedCategories, cleanQuery]);
 
-  // Combined results for keyboard navigation
-  const results = [
-    ...matchingCategories.map((c) => ({ type: 'category' as const, data: c })),
-    ...matchingDocuments.map((d) => ({ type: 'document' as const, data: d })),
-  ];
+  const matchingDocuments = useMemo(() => {
+    if (!cleanQuery) return [];
+    return documents.filter((d) => {
+      const cat = categoryMap.get(d.categoryId);
+      const meta = inferDocumentMetadata(d, cat);
+      if (scope === 'current' && meta.level !== currentLevel) return false;
 
-  // Handle keyboard events (Escape, Arrow Up/Down, Enter)
+      const haystack = `${d.title} ${cat?.name || ''} ${d.chapter || ''} ${d.term || ''}`.toLowerCase();
+      return haystack.includes(cleanQuery);
+    });
+  }, [documents, categoryMap, scope, currentLevel, cleanQuery]);
+
+  const results = useMemo(
+    () => [
+      ...matchingCategories.map((c) => ({ type: 'category' as const, data: c })),
+      ...matchingDocuments.map((d) => ({ type: 'document' as const, data: d })),
+    ],
+    [matchingCategories, matchingDocuments]
+  );
+
+  const navigateToResult = (result: (typeof results)[0]) => {
+    onClose();
+    startTransition(() => {
+      if (result.type === 'category') {
+        router.push(`/category/${result.data.id}`);
+      } else {
+        router.push(`/read/${result.data.id}`);
+      }
+    });
+  };
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -139,9 +151,9 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, results, selectedIndex]);
 
-  // Scroll active item into view
   useEffect(() => {
     if (!listRef.current) return;
     const selectedEl = listRef.current.querySelector('[aria-selected="true"]');
@@ -150,23 +162,13 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
     }
   }, [selectedIndex]);
 
-  // Reset selected index when query changes
   useEffect(() => {
     setSelectedIndex(0);
-  }, [cleanQuery]);
-
-  const navigateToResult = (result: (typeof results)[0]) => {
-    onClose();
-    startTransition(() => {
-      if (result.type === 'category') {
-        router.push(`/category/${result.data.id}`);
-      } else {
-        router.push(`/read/${result.data.id}`);
-      }
-    });
-  };
+  }, [cleanQuery, scope]);
 
   if (!isOpen) return null;
+
+  const currentLevelMeta = getLevelMeta(currentLevel);
 
   return (
     <div
@@ -175,14 +177,12 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
       aria-label="Search study materials"
       className="fixed inset-0 z-50 flex items-start justify-center p-0 sm:p-4 sm:pt-16"
     >
-      {/* Backdrop */}
       <div
         className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Search Container: Full screen on mobile with safe-area padding; Floating modal on desktop */}
       <div
         className="relative w-full h-full sm:h-auto sm:max-h-[85vh] sm:max-w-xl bg-white sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden focus-visible:outline-none z-10"
         style={{
@@ -190,88 +190,119 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
           paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 14px)',
         }}
       >
-        {/* ── Top Bar: Back Button + Spacious Search Bar with Clear Margins ── */}
-        <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 sm:px-6">
-          {/* Back Arrow button */}
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95 transition flex-shrink-0"
-            aria-label="Close search"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
+        {/* ── Top Bar: Back Button + Search Input ── */}
+        <div className="border-b border-slate-100 px-4 py-3 sm:px-6 space-y-2.5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95 transition flex-shrink-0"
+              aria-label="Close search"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
 
-          {/* Search Input Box */}
-          <div className="relative flex-1 flex items-center rounded-xl bg-slate-100/90 border border-slate-200/70 px-3.5 py-2.5 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500 transition">
-            <Search className="h-4.5 w-4.5 text-indigo-500 mr-2.5 flex-shrink-0" aria-hidden="true" />
-            <input
-              id="global-search-input"
-              ref={inputRef}
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search subjects, notes, question papers..."
-              className="w-full bg-transparent text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none leading-tight"
-              autoComplete="off"
-              spellCheck="false"
-            />
+            <div className="relative flex-1 flex items-center rounded-xl bg-slate-100/90 border border-slate-200/70 px-3.5 py-2.5 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500 transition">
+              <Search className="h-4.5 w-4.5 text-indigo-500 mr-2.5 flex-shrink-0" aria-hidden="true" />
+              <input
+                id="global-search-input"
+                ref={inputRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search subjects, notes, question papers..."
+                className="w-full bg-transparent text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none leading-tight"
+                autoComplete="off"
+                spellCheck="false"
+              />
 
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin text-slate-400 flex-shrink-0" aria-hidden="true" />
-            ) : query ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  inputRef.current?.focus();
-                }}
-                className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-slate-500 hover:bg-slate-300 transition flex-shrink-0"
-                aria-label="Clear search input"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            ) : (
-              <kbd className="hidden sm:inline-flex items-center rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-400">
-                ESC
-              </kbd>
-            )}
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin text-slate-400 flex-shrink-0" aria-hidden="true" />
+              ) : query ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    inputRef.current?.focus();
+                  }}
+                  className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-slate-500 hover:bg-slate-300 transition flex-shrink-0"
+                  aria-label="Clear search input"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              ) : (
+                <kbd className="hidden sm:inline-flex items-center rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                  ESC
+                </kbd>
+              )}
+            </div>
+          </div>
+
+          {/* Scope Chips: All Classes | Current Class */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setScope('all')}
+              className={`rounded-lg px-3 py-1 text-[11px] font-bold transition ${
+                scope === 'all'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              All Classes
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope('current')}
+              className={`rounded-lg px-3 py-1 text-[11px] font-bold transition ${
+                scope === 'current'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              Current: {currentLevelMeta.shortLabel}
+            </button>
           </div>
         </div>
 
-        {/* ── Scrollable Results / Suggestions with Generous Padding ────────── */}
+        {/* ── Scrollable Results / Suggestions ────────── */}
         <div
           ref={listRef}
           className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6"
           tabIndex={-1}
         >
-          {/* Default State: Popular Subjects & Recent Materials */}
           {!cleanQuery && (
             <div className="space-y-6">
-              {/* Popular Subjects */}
               <div>
                 <p className="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-3">
-                  Subjects
+                  Subjects ({scope === 'current' ? currentLevelMeta.shortLabel : 'All Classes'})
                 </p>
-                <div className="flex flex-wrap gap-2.5">
-                  {categories.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        router.push(`/category/${cat.id}`);
-                      }}
-                      className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 active:scale-95 transition shadow-2xs whitespace-nowrap"
-                    >
-                      <span className="text-sm">{getSubjectEmoji(cat.name)}</span>
-                      <span>{cat.name}</span>
-                    </button>
-                  ))}
+                <div className="flex flex-wrap gap-2">
+                  {scopedCategories.slice(0, 18).map((cat) => {
+                    const lvl = getLevelMeta(cat.level || 'sslc');
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          router.push(`/category/${cat.id}`);
+                        }}
+                        className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 active:scale-95 transition shadow-2xs whitespace-nowrap"
+                      >
+                        <span className="text-sm">{getSubjectEmoji(cat.name, cat.emoji)}</span>
+                        <span>{cat.name}</span>
+                        {scope === 'all' && (
+                          <span className="rounded bg-white px-1.5 py-0.5 text-[9px] font-bold text-slate-500 border border-slate-200">
+                            {lvl.id === 'sslc' ? 'SSLC' : lvl.id === 'hs1' ? '+1' : '+2'}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Recent Materials */}
               {documents.length > 0 && (
                 <div>
                   <p className="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-3">
@@ -279,10 +310,12 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
                   </p>
                   <div className="space-y-2">
                     {documents.slice(0, 5).map((doc) => {
-                      const isKey = doc.title.toLowerCase().includes('answer');
-                      const isModel = doc.title.toLowerCase().includes('model') || doc.title.toLowerCase().includes('samagra');
-                      const isEM = doc.title.toUpperCase().includes('[EM]') || doc.title.toUpperCase().includes('EM ');
-                      const isMM = doc.title.toUpperCase().includes('[MM]') || doc.title.toUpperCase().includes('MM ');
+                      const cat = categoryMap.get(doc.categoryId);
+                      const meta = inferDocumentMetadata(doc, cat);
+                      const lvl = getLevelMeta(meta.level);
+                      const typeMeta = getResourceTypeMeta(meta.resourceType);
+                      const isKey = meta.resourceType === 'answer-key';
+                      const isNotes = meta.resourceType === 'notes' || meta.resourceType === 'model-exam';
 
                       return (
                         <button
@@ -298,14 +331,14 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
                             className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border ${
                               isKey
                                 ? 'bg-emerald-50 border-emerald-100 text-emerald-600'
-                                : isModel
+                                : isNotes
                                 ? 'bg-violet-50 border-violet-100 text-violet-600'
                                 : 'bg-indigo-50 border-indigo-100 text-indigo-600'
                             }`}
                           >
                             {isKey ? (
                               <CheckCircle2 className="h-4.5 w-4.5" />
-                            ) : isModel ? (
+                            ) : isNotes ? (
                               <Bookmark className="h-4.5 w-4.5" />
                             ) : (
                               <FileText className="h-4.5 w-4.5" />
@@ -314,23 +347,15 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1 mb-0.5 flex-wrap">
-                              {isKey ? (
-                                <span className="rounded bg-emerald-50 px-1.5 py-0.2 text-[9px] font-bold text-emerald-700">
-                                  Answer Key
-                                </span>
-                              ) : (
-                                <span className="rounded bg-indigo-50 px-1.5 py-0.2 text-[9px] font-bold text-indigo-700">
-                                  Question Paper
-                                </span>
-                              )}
-                              {isEM && (
-                                <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-bold text-slate-700">
-                                  EM
-                                </span>
-                              )}
-                              {isMM && (
-                                <span className="rounded bg-amber-50 px-1.5 py-0.2 text-[9px] font-bold text-amber-800">
-                                  MM
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-700">
+                                {lvl.shortLabel}
+                              </span>
+                              <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${typeMeta.badgeClass}`}>
+                                {typeMeta.shortLabel}
+                              </span>
+                              {meta.medium && (
+                                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                                  {meta.medium}
                                 </span>
                               )}
                             </div>
@@ -349,7 +374,6 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
             </div>
           )}
 
-          {/* Active Search Results: Subject Matches */}
           {cleanQuery && matchingCategories.length > 0 && (
             <div>
               <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">
@@ -358,6 +382,8 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
               <div className="space-y-1.5">
                 {matchingCategories.map((cat, idx) => {
                   const isSelected = selectedIndex === idx;
+                  const lvl = getLevelMeta(cat.level || 'sslc');
+                  const streamMeta = getStreamMeta(cat.stream);
                   return (
                     <div
                       key={cat.id}
@@ -372,10 +398,22 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-xl">{getSubjectEmoji(cat.name)}</span>
-                        <span className="truncate">{cat.name}</span>
+                        <span className="text-xl">{getSubjectEmoji(cat.name, cat.emoji)}</span>
+                        <div className="min-w-0">
+                          <span className="truncate block">{cat.name}</span>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-600">
+                              {lvl.shortLabel}
+                            </span>
+                            {streamMeta && (
+                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700">
+                                {streamMeta.label}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <span className="text-xs text-indigo-600 flex items-center gap-0.5 font-bold">
+                      <span className="text-xs text-indigo-600 flex items-center gap-0.5 font-bold flex-shrink-0">
                         Browse <ChevronRight className="h-3.5 w-3.5" />
                       </span>
                     </div>
@@ -385,7 +423,6 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
             </div>
           )}
 
-          {/* Active Search Results: Document Matches */}
           {cleanQuery && matchingDocuments.length > 0 && (
             <div>
               <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">
@@ -395,9 +432,13 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
                 {matchingDocuments.map((doc, idx) => {
                   const itemIndex = matchingCategories.length + idx;
                   const isSelected = selectedIndex === itemIndex;
-                  const catName = categoryMap.get(doc.categoryId);
-                  const isKey = doc.title.toLowerCase().includes('answer');
-                  const isModel = doc.title.toLowerCase().includes('model');
+                  const cat = categoryMap.get(doc.categoryId);
+                  const meta = inferDocumentMetadata(doc, cat);
+                  const lvl = getLevelMeta(meta.level);
+                  const streamMeta = getStreamMeta(meta.stream);
+                  const typeMeta = getResourceTypeMeta(meta.resourceType);
+                  const isKey = meta.resourceType === 'answer-key';
+                  const isNotes = meta.resourceType === 'notes' || meta.resourceType === 'model-exam';
 
                   return (
                     <div
@@ -416,7 +457,7 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
                         className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border ${
                           isKey
                             ? 'bg-emerald-50 border-emerald-100 text-emerald-600'
-                            : isModel
+                            : isNotes
                             ? 'bg-violet-50 border-violet-100 text-violet-600'
                             : 'bg-indigo-50 border-indigo-100 text-indigo-600'
                         }`}
@@ -429,12 +470,25 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
                       </div>
 
                       <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1 mb-0.5 flex-wrap">
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-700">
+                            {lvl.shortLabel}
+                          </span>
+                          {streamMeta && (
+                            <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700">
+                              {streamMeta.label}
+                            </span>
+                          )}
+                          <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${typeMeta.badgeClass}`}>
+                            {typeMeta.shortLabel}
+                          </span>
+                        </div>
                         <p className="line-clamp-2 text-xs font-semibold text-slate-800 leading-snug">
                           {doc.title}
                         </p>
-                        {catName && (
+                        {cat && (
                           <p className="text-[10px] text-slate-400 font-medium mt-0.5 truncate">
-                            {catName}
+                            {cat.name}
                           </p>
                         )}
                       </div>
@@ -447,13 +501,12 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
             </div>
           )}
 
-          {/* Empty state when searching but no matches */}
           {cleanQuery && results.length === 0 && (
             <div className="p-8 text-center my-4">
               <Search className="mx-auto h-10 w-10 text-slate-300 mb-2" />
               <p className="text-sm font-bold text-slate-700">No matching study materials found</p>
               <p className="mt-1 text-xs text-slate-400">
-                Try searching with another keyword or subject name.
+                Try searching with another keyword or switching to All Classes.
               </p>
             </div>
           )}
