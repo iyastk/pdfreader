@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "import:hse": "node scripts/import-hse-resources.mjs",
+    "import:hse:dry": "node scripts/import-hse-resources.mjs --dry-run"
   },
   "dependencies": {
     "firebase": "^13.0.0",

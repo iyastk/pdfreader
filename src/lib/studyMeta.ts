@@ -170,7 +170,7 @@ export function extractDriveFileId(url?: string): string | null {
   return null;
 }
 
-/** Build a direct download URL for Drive files or Firebase Storage URLs */
+/** Build a direct download URL for Drive files, direct PDFs, or Firebase Storage URLs */
 export function getDirectDownloadUrl(doc: Pick<Document, 'type' | 'fileUrl' | 'driveUrl' | 'fileId'>): string | null {
   if (doc.type === 'firebase_upload') {
     return doc.fileUrl;
@@ -178,6 +178,9 @@ export function getDirectDownloadUrl(doc: Pick<Document, 'type' | 'fileUrl' | 'd
   const fileId = doc.fileId || extractDriveFileId(doc.driveUrl || doc.fileUrl);
   if (fileId) {
     return `https://drive.google.com/uc?export=download&id=${fileId}`;
+  }
+  if (doc.fileUrl.toLowerCase().endsWith('.pdf')) {
+    return doc.fileUrl;
   }
   return null;
 }

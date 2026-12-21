@@ -1,4 +1,5 @@
 import { Category, Document, Level, Medium, ResourceType, Stream } from '@/types';
+import importedHseResources from './hse-resources.json';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -172,6 +173,17 @@ export function normalizeCuratedDocument(item: CuratedDocumentInput): Document {
 }
 
 export function getCuratedDocuments(): Document[] {
-  return CURATED_DOCUMENTS.map(normalizeCuratedDocument);
+  const combined = [
+    ...CURATED_DOCUMENTS,
+    ...(importedHseResources as CuratedDocumentInput[]),
+  ];
+  const seen = new Set<string>();
+  const result: Document[] = [];
+  for (const item of combined) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(normalizeCuratedDocument(item));
+  }
+  return result;
 }
 
