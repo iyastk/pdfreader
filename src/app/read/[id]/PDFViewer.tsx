@@ -43,6 +43,13 @@ function getDriveFileId(url: string): string | null {
   return m ? m[1] : null;
 }
 
+function getDriveFolderId(url: string): string | null {
+  const f = url.match(/\/drive\/folders\/([a-zA-Z0-9_-]+)/);
+  if (f) return f[1];
+  const e = url.match(/embeddedfolderview\?id=([a-zA-Z0-9_-]+)/);
+  return e ? e[1] : null;
+}
+
 function buildSrc(
   url: string,
   type: 'firebase_upload' | 'drive_link',
@@ -60,6 +67,13 @@ function buildSrc(
       default:
         return `${url}#toolbar=1`;
     }
+  }
+
+  const folderId = getDriveFolderId(url);
+  if (folderId) {
+    return strategy === 'gview'
+      ? `https://drive.google.com/embeddedfolderview?id=${folderId}#grid`
+      : `https://drive.google.com/embeddedfolderview?id=${folderId}#list`;
   }
 
   const fileId = getDriveFileId(url);

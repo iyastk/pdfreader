@@ -80,7 +80,7 @@ export default async function ReadPage({ params }: Props) {
             downloadUrl={downloadUrl}
           />
           <a
-            href={document.fileUrl}
+            href={document.driveUrl || document.fileUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="flex h-9 w-9 sm:w-auto sm:px-3 items-center justify-center sm:gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-xs font-semibold text-white shadow-sm shadow-indigo-900/30 transition-all hover:shadow-md hover:shadow-indigo-700/40 active:scale-95 focus-visible:ring-2 focus-visible:ring-indigo-500"

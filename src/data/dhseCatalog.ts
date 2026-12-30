@@ -93,14 +93,27 @@ export const DHSE_SUBJECT_SEEDS: SubjectSeed[] = [
   ...buildLevelSubjects('hs2'),
 ];
 
-export const DHSE_CATEGORIES: Category[] = DHSE_SUBJECT_SEEDS.map((seed) => ({
-  id: seed.id,
-  name: seed.name,
-  level: seed.level,
-  stream: seed.stream,
-  emoji: seed.emoji,
-  createdAt: '2026-01-01T00:00:00.000Z',
-}));
+export const SSLC_SPECIAL_CATEGORIES: Category[] = [
+  {
+    id: 'sslc-aic-exam-notes',
+    name: 'AIC Exam Notes and Question Paper',
+    level: 'sslc',
+    emoji: '📌',
+    createdAt: '2026-12-30T00:00:00.000Z',
+  },
+];
+
+export const DHSE_CATEGORIES: Category[] = [
+  ...SSLC_SPECIAL_CATEGORIES,
+  ...DHSE_SUBJECT_SEEDS.map((seed) => ({
+    id: seed.id,
+    name: seed.name,
+    level: seed.level,
+    stream: seed.stream,
+    emoji: seed.emoji,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  })),
+];
 
 export interface CuratedDocumentInput {
   /** Unique slug ID (never change after publishing so /read/[id] links stay stable) */
@@ -115,7 +128,10 @@ export interface CuratedDocumentInput {
   year?: number | string;
   term?: string;
   chapter?: string;
-  /** Paste either full Google Drive share/preview URL OR just `fileId` below */
+  subfolder?: string;
+  pinned?: boolean;
+  pinnedAt?: string | number;
+  /** Paste either full Google Drive share/preview/folder URL OR just `fileId` below */
   driveUrl?: string;
   fileId?: string;
   addedAt?: string;
@@ -140,15 +156,33 @@ export interface CuratedDocumentInput {
  *   addedAt: '2026-12-21',
  * },
  */
-export const CURATED_DOCUMENTS: CuratedDocumentInput[] = [];
+export const CURATED_DOCUMENTS: CuratedDocumentInput[] = [
+  {
+    id: 'sslc-aic-study-material-folder',
+    title: 'AIC SSLC Prep — Study Material & Maths A+ Guide (2026-27)',
+    categoryId: 'sslc-aic-exam-notes',
+    level: 'sslc',
+    resourceType: 'notes',
+    subfolder: 'Study Material',
+    pinned: true,
+    pinnedAt: '2026-12-30T19:25:00.000Z',
+    year: '2026-27',
+    driveUrl: 'https://drive.google.com/drive/folders/1yZsOIv9-G7B51rmMkswC8agTnW97zo7Z',
+    addedAt: '2026-12-30',
+  },
+];
 
 export function normalizeCuratedDocument(item: CuratedDocumentInput): Document {
-  const extractedId =
-    item.fileId ||
-    item.driveUrl?.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)?.[1] ||
-    item.driveUrl?.match(/[?&]id=([a-zA-Z0-9_-]+)/)?.[1];
+  const folderId = item.driveUrl?.match(/\/drive\/folders\/([a-zA-Z0-9_-]+)/)?.[1];
+  const extractedId = folderId
+    ? undefined
+    : item.fileId ||
+      item.driveUrl?.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)?.[1] ||
+      item.driveUrl?.match(/[?&]id=([a-zA-Z0-9_-]+)/)?.[1];
 
-  const previewUrl = extractedId
+  const previewUrl = folderId
+    ? `https://drive.google.com/embeddedfolderview?id=${folderId}#list`
+    : extractedId
     ? `https://drive.google.com/file/d/${extractedId}/preview`
     : item.driveUrl || '';
 
@@ -167,6 +201,9 @@ export function normalizeCuratedDocument(item: CuratedDocumentInput): Document {
     year: item.year,
     term: item.term,
     chapter: item.chapter,
+    subfolder: item.subfolder,
+    pinned: item.pinned,
+    pinnedAt: item.pinnedAt,
     addedAt: item.addedAt,
     createdAt: item.addedAt || '2026-01-01T00:00:00.000Z',
   };

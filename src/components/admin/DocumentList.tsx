@@ -10,9 +10,10 @@ import {
   Loader2,
   AlertCircle,
   RefreshCw,
+  Pin,
 } from 'lucide-react';
-import { Document, Category } from '@/types';
-import { getDocuments, getCategories, deleteDocument } from '@/lib/firestore';
+import { Document } from '@/types';
+import { getDocuments, getCategories, deleteDocument, updateDocument } from '@/lib/firestore';
 import { revalidateDocumentPages } from '@/app/actions';
 
 function formatDate(ts: unknown) {
@@ -38,6 +39,7 @@ export default function DocumentList() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pinningId, setPinningId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -70,6 +72,23 @@ export default function DocumentList() {
       setError('Failed to delete document.');
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleTogglePin = async (docItem: Document) => {
+    setPinningId(docItem.id);
+    try {
+      const nextPinned = !docItem.pinned;
+      await updateDocument(docItem.id, {
+        pinned: nextPinned,
+        pinnedAt: nextPinned ? Date.now() : 0,
+      });
+      await revalidateDocumentPages(docItem.categoryId);
+      await load();
+    } catch {
+      setError('Failed to update pin status (Note: static catalog items are pinned in dhseCatalog.ts).');
+    } finally {
+      setPinningId(null);
     }
   };
 
@@ -172,18 +191,36 @@ export default function DocumentList() {
                   </td>
                   <td className="px-6 py-4 text-gray-400">{formatDate(doc.createdAt)}</td>
                   <td className="px-6 py-4 text-right">
-                    <button
-                      onClick={() => handleDelete(doc.id, doc.title)}
-                      disabled={deletingId === doc.id}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-300 transition-all hover:bg-red-50 hover:text-red-500 disabled:opacity-50"
-                      title="Delete"
-                    >
-                      {deletingId === doc.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-4 w-4" />
-                      )}
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        onClick={() => handleTogglePin(doc)}
+                        disabled={pinningId === doc.id}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-all disabled:opacity-50 ${
+                          doc.pinned
+                            ? 'bg-amber-50 text-amber-600 hover:bg-amber-100'
+                            : 'text-gray-300 hover:bg-amber-50 hover:text-amber-600'
+                        }`}
+                        title={doc.pinned ? 'Unpin' : 'Pin to top'}
+                      >
+                        {pinningId === doc.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Pin className={`h-4 w-4 ${doc.pinned ? 'fill-amber-500' : ''}`} />
+                        )}
+                      </button>
+                      <button
+                        onClick={() => handleDelete(doc.id, doc.title)}
+                        disabled={deletingId === doc.id}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-300 transition-all hover:bg-red-50 hover:text-red-500 disabled:opacity-50"
+                        title="Delete"
+                      >
+                        {deletingId === doc.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

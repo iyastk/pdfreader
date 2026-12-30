@@ -39,6 +39,9 @@ export interface Document {
   year?: number | string;
   term?: string;
   chapter?: string;
+  subfolder?: string;
+  pinned?: boolean;
+  pinnedAt?: string | number;
   driveUrl?: string;
   fileId?: string;
   addedAt?: string;

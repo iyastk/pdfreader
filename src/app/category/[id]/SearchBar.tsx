@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, X, Folder, Pin } from 'lucide-react';
 import { Category, Document, Medium, ResourceType } from '@/types';
 import DocumentCard from '@/components/DocumentCard';
 import EmptyState from '@/components/EmptyState';
@@ -12,11 +12,14 @@ interface SearchBarProps {
   category?: Category;
 }
 
-type StudyFilter = 'all' | ResourceType | 'em' | 'mm';
+type StudyFilter = 'all' | 'pinned' | ResourceType | 'em' | 'mm';
+
+const AIC_SUBFOLDERS = ['Maths', 'Study Material', 'Model Question Papers'];
 
 export default function SearchBar({ documents, category }: SearchBarProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StudyFilter>('all');
+  const [selectedSubfolder, setSelectedSubfolder] = useState<string>('all');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -52,32 +55,57 @@ export default function SearchBar({ documents, category }: SearchBarProps) {
   }, [documents, category]);
 
   // Dynamic counts — only render chips for types/mediums with > 0 documents
-  const { typeCounts, emCount, mmCount } = useMemo(() => {
+  const { typeCounts, emCount, mmCount, pinnedCount, subfolders } = useMemo(() => {
     const map = new Map<ResourceType, number>();
+    const sfSet = new Set<string>(
+      category?.id === 'sslc-aic-exam-notes' ? AIC_SUBFOLDERS : []
+    );
     let em = 0;
     let mm = 0;
-    enriched.forEach(({ meta }) => {
+    let pinned = 0;
+    enriched.forEach(({ doc, meta }) => {
       map.set(meta.resourceType, (map.get(meta.resourceType) || 0) + 1);
       if (meta.medium === 'EM') em++;
       if (meta.medium === 'MM') mm++;
+      if (doc.pinned) pinned++;
+      if (doc.subfolder) sfSet.add(doc.subfolder);
     });
-    return { typeCounts: map, emCount: em, mmCount: mm };
-  }, [enriched]);
+    return {
+      typeCounts: map,
+      emCount: em,
+      mmCount: mm,
+      pinnedCount: pinned,
+      subfolders: Array.from(sfSet),
+    };
+  }, [enriched, category]);
 
   const filtered = useMemo(() => {
     const cleanQuery = query.trim().toLowerCase();
     return enriched
       .filter(({ doc, meta }) => {
+        if (selectedSubfolder !== 'all') {
+          if ((doc.subfolder || '').toLowerCase() !== selectedSubfolder.toLowerCase()) {
+            return false;
+          }
+        }
+        if (filter === 'pinned' && !doc.pinned) return false;
         if (filter === 'em' && meta.medium !== ('EM' as Medium)) return false;
         if (filter === 'mm' && meta.medium !== ('MM' as Medium)) return false;
-        if (filter !== 'all' && filter !== 'em' && filter !== 'mm' && meta.resourceType !== filter) {
+        if (
+          filter !== 'all' &&
+          filter !== 'pinned' &&
+          filter !== 'em' &&
+          filter !== 'mm' &&
+          meta.resourceType !== filter
+        ) {
           return false;
         }
         if (cleanQuery && !doc.title.toLowerCase().includes(cleanQuery)) return false;
         return true;
       })
-      .map(({ doc }) => doc);
-  }, [enriched, query, filter]);
+      .map(({ doc }) => doc)
+      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+  }, [enriched, query, filter, selectedSubfolder]);
 
   return (
     <div>
@@ -115,6 +143,48 @@ export default function SearchBar({ documents, category }: SearchBarProps) {
         )}
       </div>
 
+      {/* ── Subfolder Tabs (Maths / Study Material / Model Question Papers) ─────── */}
+      {subfolders.length > 0 && (
+        <div
+          className="mb-3 flex items-center gap-2 overflow-x-auto pb-1.5 pt-0.5 scrollbar-none"
+          role="tablist"
+          aria-label="Folders"
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedSubfolder('all')}
+            className={`flex-shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all shadow-2xs active:scale-95 ${
+              selectedSubfolder === 'all'
+                ? 'bg-slate-900 text-white'
+                : 'bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Folder className="h-3.5 w-3.5" />
+            All Folders ({documents.length})
+          </button>
+          {subfolders.map((sf) => {
+            const count = documents.filter(
+              (d) => (d.subfolder || '').toLowerCase() === sf.toLowerCase()
+            ).length;
+            return (
+              <button
+                key={sf}
+                type="button"
+                onClick={() => setSelectedSubfolder(sf)}
+                className={`flex-shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-all shadow-2xs active:scale-95 ${
+                  selectedSubfolder === sf
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Folder className="h-3.5 w-3.5" />
+                {sf} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* ── Dynamic Filter Tabs (only non-empty chips) ─────── */}
       <div
         className="mb-4 flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-2 pt-1 scrollbar-none"
@@ -132,6 +202,21 @@ export default function SearchBar({ documents, category }: SearchBarProps) {
         >
           All ({documents.length})
         </button>
+
+        {pinnedCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setFilter('pinned')}
+            className={`flex-shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold transition-all shadow-2xs active:scale-95 ${
+              filter === 'pinned'
+                ? 'bg-amber-500 text-white shadow-xs ring-2 ring-amber-500/20'
+                : 'bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100'
+            }`}
+          >
+            <Pin className="h-3.5 w-3.5" />
+            Pinned ({pinnedCount})
+          </button>
+        )}
 
         {RESOURCE_TYPES.filter((rt) => (typeCounts.get(rt.id) || 0) > 0).map((rt) => (
           <button

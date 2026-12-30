@@ -12,6 +12,7 @@ import {
   ChevronRight,
   CheckCircle2,
   Bookmark,
+  Pin,
 } from 'lucide-react';
 import { Category, Document, Level, Medium, ResourceType, Stream } from '@/types';
 import {
@@ -486,6 +487,17 @@ export default function PortalClient({ categories, documents, initialLevel }: Po
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                              {doc.pinned && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-300/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                  <Pin className="h-2.5 w-2.5 fill-amber-500 text-amber-600" />
+                                  Pinned
+                                </span>
+                              )}
+                              {doc.subfolder && (
+                                <span className="rounded-md bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                                  {doc.subfolder}
+                                </span>
+                              )}
                               <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${typeMeta.badgeClass}`}>
                                 {typeMeta.shortLabel}
                               </span>

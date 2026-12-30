@@ -152,12 +152,25 @@ export function getSubjectEmoji(name: string, explicitEmoji?: string): string {
   if (upper.includes('URDU')) return '✒️';
   if (upper.includes('SANSKRIT')) return '🕉️';
   if (upper.includes('ICT')) return '💻';
+  if (upper.includes('AIC')) return '📌';
   return '📚';
+}
+
+/** Extract Google Drive folder ID from a Drive folder URL */
+export function extractDriveFolderId(url?: string): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  const folderMatch = trimmed.match(/\/drive\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderMatch) return folderMatch[1];
+  const embedMatch = trimmed.match(/embeddedfolderview\?id=([a-zA-Z0-9_-]+)/);
+  if (embedMatch) return embedMatch[1];
+  return null;
 }
 
 /** Extract Google Drive file ID from any Drive URL */
 export function extractDriveFileId(url?: string): string | null {
   if (!url) return null;
+  if (extractDriveFolderId(url)) return null;
   const trimmed = url.trim();
   const fileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
   if (fileMatch) return fileMatch[1];
@@ -174,6 +187,9 @@ export function extractDriveFileId(url?: string): string | null {
 export function getDirectDownloadUrl(doc: Pick<Document, 'type' | 'fileUrl' | 'driveUrl' | 'fileId'>): string | null {
   if (doc.type === 'firebase_upload') {
     return doc.fileUrl;
+  }
+  if (extractDriveFolderId(doc.driveUrl || doc.fileUrl)) {
+    return null;
   }
   const fileId = doc.fileId || extractDriveFileId(doc.driveUrl || doc.fileUrl);
   if (fileId) {

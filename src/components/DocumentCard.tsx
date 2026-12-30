@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { FileText, CheckCircle2, ChevronRight, BookOpen } from 'lucide-react';
+import { FileText, CheckCircle2, ChevronRight, BookOpen, Pin, Folder } from 'lucide-react';
 import { Category, Document } from '@/types';
 import { getResourceTypeMeta, inferDocumentMetadata } from '@/lib/studyMeta';
 
@@ -21,7 +21,9 @@ export default function DocumentCard({ document: doc, category }: DocumentCardPr
     <Link
       href={`/read/${doc.id}`}
       aria-label={`Read ${doc.title}`}
-      className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md hover:shadow-slate-200/60 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:outline-none select-none"
+      className={`group flex items-center justify-between gap-3 rounded-2xl border bg-white p-3.5 sm:p-4 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md hover:shadow-slate-200/60 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:outline-none select-none ${
+        doc.pinned ? 'border-amber-300/90 ring-1 ring-amber-200/60' : 'border-slate-200/80'
+      }`}
     >
       {/* Icon */}
       <div
@@ -51,6 +53,20 @@ export default function DocumentCard({ document: doc, category }: DocumentCardPr
         </h3>
 
         <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+          {doc.pinned && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-300/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+              <Pin className="h-2.5 w-2.5 fill-amber-500 text-amber-600" />
+              Pinned
+            </span>
+          )}
+
+          {doc.subfolder && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+              <Folder className="h-2.5 w-2.5" />
+              {doc.subfolder}
+            </span>
+          )}
+
           <span
             className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${typeMeta.badgeClass}`}
           >

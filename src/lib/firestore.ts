@@ -45,10 +45,22 @@ function normalizeFirestoreDocument(id: string, raw: Record<string, unknown>): D
     year: raw.year as number | string | undefined,
     term: raw.term as string | undefined,
     chapter: raw.chapter as string | undefined,
+    subfolder: raw.subfolder as string | undefined,
+    pinned: Boolean(raw.pinned),
+    pinnedAt: raw.pinnedAt as string | number | undefined,
     driveUrl: raw.driveUrl as string | undefined,
     fileId: raw.fileId as string | undefined,
     addedAt: raw.addedAt as string | undefined,
   };
+}
+
+function sortDocumentsPinnedFirst(docs: Document[]): Document[] {
+  return [...docs].sort((a, b) => {
+    const ap = a.pinned ? 1 : 0;
+    const bp = b.pinned ? 1 : 0;
+    if (ap !== bp) return bp - ap;
+    return getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt);
+  });
 }
 
 function getTimestampMillis(val: Document['createdAt']): number {
@@ -151,7 +163,7 @@ export async function getDocuments(): Promise<Document[]> {
   }
 
   const curated = getCuratedDocuments();
-  if (curated.length === 0) return firestoreDocs;
+  if (curated.length === 0) return sortDocumentsPinnedFirst(firestoreDocs);
 
   // Merge Firestore + curated catalog (Firestore takes precedence if same ID)
   const seen = new Set(firestoreDocs.map((d) => d.id));
@@ -161,7 +173,7 @@ export async function getDocuments(): Promise<Document[]> {
       combined.push(docItem);
     }
   });
-  return combined;
+  return sortDocumentsPinnedFirst(combined);
 }
 
 export async function getDocumentsByCategory(categoryId: string): Promise<Document[]> {
@@ -188,14 +200,14 @@ export async function getDocumentsByCategory(categoryId: string): Promise<Docume
   }
 
   const curatedForCat = getCuratedDocuments().filter((d) => d.categoryId === categoryId);
-  if (curatedForCat.length === 0) return firestoreDocs;
+  if (curatedForCat.length === 0) return sortDocumentsPinnedFirst(firestoreDocs);
 
   const seen = new Set(firestoreDocs.map((d) => d.id));
   const combined = [...firestoreDocs];
   curatedForCat.forEach((d) => {
     if (!seen.has(d.id)) combined.push(d);
   });
-  return combined;
+  return sortDocumentsPinnedFirst(combined);
 }
 
 export async function getDocumentById(id: string): Promise<Document | null> {
@@ -224,6 +236,9 @@ export async function createDocument(data: {
   year?: number | string;
   term?: string;
   chapter?: string;
+  subfolder?: string;
+  pinned?: boolean;
+  pinnedAt?: string | number;
 }): Promise<string> {
   const docRef = await addDoc(collection(db, 'documents'), {
     ...data,
@@ -274,7 +289,7 @@ export async function createDocumentsBatch(
 
 export async function updateDocument(
   id: string,
-  data: Partial<Pick<Document, 'title' | 'categoryId' | 'fileUrl' | 'level' | 'stream' | 'resourceType' | 'medium' | 'year' | 'term' | 'chapter'>>
+  data: Partial<Pick<Document, 'title' | 'categoryId' | 'fileUrl' | 'level' | 'stream' | 'resourceType' | 'medium' | 'year' | 'term' | 'chapter' | 'subfolder' | 'pinned' | 'pinnedAt'>>
 ): Promise<void> {
   await updateDoc(doc(db, 'documents', id), data);
 }
@@ -297,6 +312,11 @@ export function convertDriveLink(url: string): string {
       return `https://drive.google.com/file/d/${fileMatch[1]}/preview`;
     }
     return trimmed;
+  }
+
+  const folderMatch = trimmed.match(/\/drive\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderMatch) {
+    return `https://drive.google.com/embeddedfolderview?id=${folderMatch[1]}#list`;
   }
 
   const fileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);

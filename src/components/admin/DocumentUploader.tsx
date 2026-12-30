@@ -23,6 +23,8 @@ export default function DocumentUploader() {
   const [mode, setMode] = useState<Mode>('upload');
   const [title, setTitle] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [subfolder, setSubfolder] = useState('');
+  const [pinned, setPinned] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [driveLink, setDriveLink] = useState('');
   const [uploadProgress, setUploadProgress] = useState<number>(0);
@@ -41,6 +43,8 @@ export default function DocumentUploader() {
 
   const reset = () => {
     setTitle('');
+    setSubfolder('');
+    setPinned(false);
     setFile(null);
     setDriveLink('');
     setUploadProgress(0);
@@ -63,11 +67,25 @@ export default function DocumentUploader() {
       if (mode === 'upload') {
         if (!file) { setError('Please choose a PDF file.'); setUploading(false); return; }
         const url = await uploadPDF(file, categoryId, setUploadProgress);
-        await createDocument({ title: title.trim(), categoryId, type: 'firebase_upload', fileUrl: url });
+        await createDocument({
+          title: title.trim(),
+          categoryId,
+          type: 'firebase_upload',
+          fileUrl: url,
+          ...(subfolder ? { subfolder } : {}),
+          ...(pinned ? { pinned: true, pinnedAt: Date.now() } : {}),
+        });
       } else {
         if (!driveLink.trim()) { setError('Please paste a Google Drive link.'); setUploading(false); return; }
         const embedUrl = convertDriveLink(driveLink.trim());
-        await createDocument({ title: title.trim(), categoryId, type: 'drive_link', fileUrl: embedUrl });
+        await createDocument({
+          title: title.trim(),
+          categoryId,
+          type: 'drive_link',
+          fileUrl: embedUrl,
+          ...(subfolder ? { subfolder } : {}),
+          ...(pinned ? { pinned: true, pinnedAt: Date.now() } : {}),
+        });
       }
       // Immediately purge Vercel ISR cache so the document appears right away
       await revalidateDocumentPages(categoryId);
@@ -151,6 +169,32 @@ export default function DocumentUploader() {
             placeholder="e.g., Chapter 1 - Introduction"
             className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100"
           />
+        </div>
+
+        {/* Subfolder & Pinning */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-gray-700">Subfolder (Optional)</label>
+            <select
+              value={subfolder}
+              onChange={(e) => setSubfolder(e.target.value)}
+              className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100"
+            >
+              <option value="">None (Default)</option>
+              <option value="Maths">Maths</option>
+              <option value="Study Material">Study Material</option>
+              <option value="Model Question Papers">Model Question Papers</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-sm font-medium text-amber-900 cursor-pointer self-end">
+            <input
+              type="checkbox"
+              checked={pinned}
+              onChange={(e) => setPinned(e.target.checked)}
+              className="h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
+            />
+            <span>Pin to top (Latest Upload)</span>
+          </label>
         </div>
 
         {/* File or Drive link */}
