@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Navbar from '@/components/Navbar';
 import { getCategoriesWithCounts, getDocuments } from '@/lib/firestore';
 import PortalClient from './PortalClient';
-import { isValidLevel } from '@/context/LevelContext';
+import { isValidLevel } from '@/lib/studyMeta';
 import { Level } from '@/types';
 
 export const metadata: Metadata = {

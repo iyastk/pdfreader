@@ -20,10 +20,11 @@ import {
   getResourceTypeMeta,
   getSubjectEmoji,
   inferDocumentMetadata,
+  isValidLevel,
   RESOURCE_TYPES,
   STREAMS,
 } from '@/lib/studyMeta';
-import { isValidLevel, useLevel } from '@/context/LevelContext';
+import { useLevel } from '@/context/LevelContext';
 import LevelSwitcher from '@/components/LevelSwitcher';
 
 interface PortalClientProps {

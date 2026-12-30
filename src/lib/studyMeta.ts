@@ -99,6 +99,10 @@ export const RESOURCE_TYPES: {
   },
 ];
 
+export function isValidLevel(value: string | null | undefined): value is Level {
+  return value === 'sslc' || value === 'hs1' || value === 'hs2';
+}
+
 export function getLevelMeta(level?: Level) {
   return LEVELS.find((l) => l.id === level) || LEVELS[0];
 }

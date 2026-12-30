@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Level } from '@/types';
+import { isValidLevel } from '@/lib/studyMeta';
 
 const LEVEL_STORAGE_KEY = 'ksr-selected-level';
 
@@ -13,9 +14,7 @@ interface LevelContextValue {
 
 const LevelContext = createContext<LevelContextValue | undefined>(undefined);
 
-export function isValidLevel(value: string | null): value is Level {
-  return value === 'sslc' || value === 'hs1' || value === 'hs2';
-}
+export { isValidLevel };
 
 export function LevelProvider({ children }: { children: React.ReactNode }) {
   const [level, setLevelState] = useState<Level>('sslc');
