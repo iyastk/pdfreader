@@ -16,6 +16,7 @@ import { db } from './firebase';
 import { Category, Document, Level, ResourceType, Stream, Medium } from '@/types';
 import { DHSE_CATEGORIES, getCuratedDocuments } from '@/data/dhseCatalog';
 import { normalizeCategoryName } from '@/lib/studyMeta';
+import { getLiveDriveFolderDocuments, WATCHED_DRIVE_FOLDERS } from '@/lib/driveSync';
 
 // ─── Categories ──────────────────────────────────────────────────────────────
 
@@ -162,17 +163,20 @@ export async function getDocuments(): Promise<Document[]> {
     firestoreDocs.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
   }
 
-  const curated = getCuratedDocuments();
-  if (curated.length === 0) return sortDocumentsPinnedFirst(firestoreDocs);
+  const [curated, liveDriveDocs] = [getCuratedDocuments(), await getLiveDriveFolderDocuments()];
+  if (curated.length === 0 && liveDriveDocs.length === 0) {
+    return sortDocumentsPinnedFirst(firestoreDocs);
+  }
 
-  // Merge Firestore + curated catalog (Firestore takes precedence if same ID)
+  // Merge Firestore + live Drive folders + curated catalog (Firestore takes precedence if same ID)
   const seen = new Set(firestoreDocs.map((d) => d.id));
   const combined = [...firestoreDocs];
-  curated.forEach((docItem) => {
+  for (const docItem of [...liveDriveDocs, ...curated]) {
     if (!seen.has(docItem.id)) {
+      seen.add(docItem.id);
       combined.push(docItem);
     }
-  });
+  }
   return sortDocumentsPinnedFirst(combined);
 }
 
@@ -200,13 +204,23 @@ export async function getDocumentsByCategory(categoryId: string): Promise<Docume
   }
 
   const curatedForCat = getCuratedDocuments().filter((d) => d.categoryId === categoryId);
-  if (curatedForCat.length === 0) return sortDocumentsPinnedFirst(firestoreDocs);
+  const hasWatchedFolder = WATCHED_DRIVE_FOLDERS.some((f) => f.categoryId === categoryId);
+  const liveForCat = hasWatchedFolder
+    ? (await getLiveDriveFolderDocuments()).filter((d) => d.categoryId === categoryId)
+    : [];
+
+  if (curatedForCat.length === 0 && liveForCat.length === 0) {
+    return sortDocumentsPinnedFirst(firestoreDocs);
+  }
 
   const seen = new Set(firestoreDocs.map((d) => d.id));
   const combined = [...firestoreDocs];
-  curatedForCat.forEach((d) => {
-    if (!seen.has(d.id)) combined.push(d);
-  });
+  for (const d of [...liveForCat, ...curatedForCat]) {
+    if (!seen.has(d.id)) {
+      seen.add(d.id);
+      combined.push(d);
+    }
+  }
   return sortDocumentsPinnedFirst(combined);
 }
 
@@ -219,9 +233,32 @@ export async function getDocumentById(id: string): Promise<Document | null> {
       return normalizeFirestoreDocument(docSnap.id, docSnap.data());
     }
   } catch (err) {
-    if (!curated) console.error('getDocumentById error:', err);
+    if (!curated && !id.startsWith('drive-')) console.error('getDocumentById error:', err);
   }
-  return curated || null;
+  if (curated) return curated;
+
+  if (id.startsWith('drive-')) {
+    const liveDocs = await getLiveDriveFolderDocuments();
+    const matched = liveDocs.find((d) => d.id === id);
+    if (matched) return matched;
+
+    const fileId = id.slice('drive-'.length);
+    if (fileId) {
+      return {
+        id,
+        title: 'SSLC Study Material',
+        categoryId: 'sslc-aic-exam-notes',
+        type: 'drive_link',
+        fileUrl: `https://drive.google.com/file/d/${fileId}/preview`,
+        driveUrl: `https://drive.google.com/file/d/${fileId}/view`,
+        fileId,
+        level: 'sslc',
+        resourceType: 'notes',
+      };
+    }
+  }
+
+  return null;
 }
 
 export async function createDocument(data: {
